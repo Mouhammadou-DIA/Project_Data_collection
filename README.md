@@ -2,7 +2,7 @@
 
 Web scraping, data cleaning and deployment of a Streamlit application on used-car listings in Senegal.
 
-**Deployed app:** _paste the Streamlit link here_
+**Deployed app:** [_paste the Streamlit link here_](https://datacollectionaims.streamlit.app/)
 **Author:** Mouhammadou DIA
 
 ## Data sources
