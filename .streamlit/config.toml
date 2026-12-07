@@ -1,0 +1,20 @@
+# Configuration Streamlit : projet de collecte de données véhicules
+# (Dakar-Auto + Gaaraas, scraping Selenium / Web Scraper, base SQLite)
+[theme]
+base = "light"
+primaryColor = "#0B6E99"             # boutons, sélecteurs, éléments actifs
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EEF4F8" # sidebar et zones de cartes
+textColor = "#1B2733"
+font = "sans serif"
+
+[server]
+headless = true                 # obligatoire en déploiement (pas de navigateur local)
+maxUploadSize = 50
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"         # masque le bouton "Deploy" une fois en ligne
+showErrorDetails = false
