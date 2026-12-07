@@ -218,37 +218,32 @@ SOURCES = {
     "Gaaraas": {"table": "gaaraas", "scrape": scrape_gaaraas, "clean": clean_gaaraas, "max_page": 100},
 }
 
-# Pages scraped automatically when the app starts and a table is still empty
+# Pages scraped automatically each time the app starts
 INITIAL_PAGES = {"Dakar-Auto": 5, "Gaaraas": 5}
 
 
-@st.cache_resource(show_spinner="First launch: scraping the data with Selenium and filling the database...")
-def fill_database_at_startup():
-    """Runs once per server start: scrape (Selenium) -> clean -> store in SQLite
-    for every source whose table is empty. Returns a list of messages."""
-    messages = []
-    conn = get_conn()
-    empty = [name for name, cfg in SOURCES.items()
-             if conn.execute(f"SELECT COUNT(*) FROM {cfg['table']}").fetchone()[0] == 0]
-    conn.close()
-    if not empty:
-        return messages
+@st.cache_resource(show_spinner="Launching: scraping the data with Selenium...")
+def scrape_at_startup():
+    """Runs once per server start: scrape (Selenium) -> clean -> store in SQLite.
+    Returns (messages, {table: cleaned DataFrame}); the dashboard shows these frames."""
+    messages, frames = [], {}
     try:
         driver = get_driver()
     except Exception as e:
-        return [f"Could not start the browser, the database stays empty: {e}"]
+        return [f"Could not start the browser: {e}"], frames
     try:
-        for name in empty:
-            cfg = SOURCES[name]
+        for name, cfg in SOURCES.items():
             try:
                 raw = cfg["scrape"](driver, 1, INITIAL_PAGES[name])
-                n = save_to_db(cfg["clean"](raw), cfg["table"])
-                messages.append(f"{name}: {n} rows scraped and stored in `{cfg['table']}`.")
+                clean = cfg["clean"](raw)
+                save_to_db(clean, cfg["table"])
+                frames[cfg["table"]] = clean
+                messages.append(f"{name}: {len(clean)} listings scraped.")
             except Exception as e:
                 messages.append(f"{name}: scraping failed ({e}).")
     finally:
         driver.quit()
-    return messages
+    return messages, frames
 
 
 # ------------------------------------------------------------------- PAGES ----
@@ -262,16 +257,10 @@ def page_home():
         """
 - **Scrape data**: scrape several pages live with Selenium, clean them and store them in the database.
 - **Download raw data**: raw (uncleaned) data collected with the Web Scraper extension.
-- **Dashboard**: charts of the cleaned data stored in the SQL database.
+- **Dashboard**: charts of the data that has just been scraped (cleaned with Selenium).
 - **Evaluate the app**: Kobo and Google Forms evaluation forms.
         """
     )
-    conn = get_conn()
-    c1, c2 = st.columns(2)
-    for col, (name, cfg) in zip((c1, c2), SOURCES.items()):
-        n = conn.execute(f"SELECT COUNT(*) FROM {cfg['table']}").fetchone()[0]
-        col.metric(f"{name} - rows in database", f"{n:,}")
-    conn.close()
 
 
 def page_scrape():
@@ -308,7 +297,9 @@ def page_scrape():
         if raw.empty:
             st.warning("No listing found on these pages.")
             return
-        st.session_state["scraped"] = {"source": source, "raw": raw, "clean": cfg["clean"](raw)}
+        clean = cfg["clean"](raw)
+        st.session_state["scraped"] = {"source": source, "raw": raw, "clean": clean}
+        st.session_state["recent"][cfg["table"]] = clean  # the dashboard shows this scrape
 
     result = st.session_state.get("scraped")
     if result and result["source"] == source:
@@ -412,15 +403,15 @@ def dashboard_gaaraas(df):
 
 def page_dashboard():
     st.header("Dashboard of the cleaned data")
-    st.caption("Data read from the SQL database (cleaned with Selenium).")
+    st.caption("Data that has just been scraped (at launch, or with the latest scrape) and cleaned with Selenium.")
     tab1, tab2 = st.tabs(["Dakar-Auto", "Gaaraas"])
     for tab, (name, cfg), fn in zip((tab1, tab2), SOURCES.items(), (dashboard_dakar, dashboard_gaaraas)):
         with tab:
-            df = load_table(cfg["table"])
-            if df.empty:
-                st.info(f"No data yet in table `{cfg['table']}`. Scrape some pages first.")
-            else:
-                fn(df)
+            df = st.session_state["recent"].get(cfg["table"])
+            if df is None or df.empty:
+                st.info("Nothing scraped yet for this source. Go to 'Scrape data' first.")
+                continue
+            fn(df)
             with st.expander("Show the table"):
                 st.dataframe(df, width="stretch")
     plt.close("all")
@@ -442,9 +433,10 @@ PAGES = {
     "Dashboard": page_dashboard,
     "Evaluate the app": page_forms,
 }
-if "startup_done" not in st.session_state:  # show the startup report only once per session
-    st.session_state["startup_done"] = True
-    for _msg in fill_database_at_startup():
+_messages, _frames = scrape_at_startup()
+if "recent" not in st.session_state:  # data shown in the dashboard for this visitor
+    st.session_state["recent"] = dict(_frames)
+    for _msg in _messages:  # startup report, once per session
         st.toast(_msg)
 st.sidebar.title("Menu")
 choice = st.sidebar.radio("Go to", list(PAGES), label_visibility="collapsed")
